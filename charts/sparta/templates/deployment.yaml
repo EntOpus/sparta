@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "sparta.fullname" . }}
+  labels:
+    {{- include "sparta.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "sparta.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.containerPort | quote }}
+        prometheus.io/path: "/metrics"
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "sparta.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "sparta.serviceAccountName" . }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.containerPort }}
+              protocol: TCP
+          env:
+            {{- range $key, $value := .Values.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            - name: SPARTA__DATABASE__URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "sparta.fullname" . }}-secrets
+                  key: database-url
+            - name: SPARTA__NATS__URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "sparta.fullname" . }}-config
+                  key: nats-url
+            - name: SPARTA__KETO__READ_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "sparta.fullname" . }}-config
+                  key: keto-read-url
+            - name: SPARTA__OBSERVABILITY__TRACING__OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "sparta.fullname" . }}-config
+                  key: otlp-endpoint
+            {{- if .Values.config.meilisearchUrl }}
+            - name: SPARTA__SEARCH__MEILISEARCH_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "sparta.fullname" . }}-config
+                  key: meilisearch-url
+            {{- end }}
+            {{- if .Values.config.meilisearchApiKey }}
+            - name: SPARTA__SEARCH__MEILISEARCH_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "sparta.fullname" . }}-secrets
+                  key: meilisearch-api-key
+            {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 30
